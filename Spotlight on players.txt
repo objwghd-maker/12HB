@@ -182,47 +182,75 @@ local NoCorner = Instance.new("UICorner")
 NoCorner.CornerRadius = UDim.new(0, 6)
 NoCorner.Parent = NoButton
 
+local InfoBoxFrame = Instance.new("Frame")
+InfoBoxFrame.Name = "InfoBoxFrame"
+InfoBoxFrame.Size = UDim2.new(0, 240, 0, 175)
+InfoBoxFrame.Position = UDim2.new(0.55, 0, 0.24, 0)
+InfoBoxFrame.BackgroundColor3 = Color3.fromRGB(10, 18, 30)
+InfoBoxFrame.BackgroundTransparency = 0.08
+InfoBoxFrame.BorderSizePixel = 0
+InfoBoxFrame.Active = true
+InfoBoxFrame.Draggable = true
+InfoBoxFrame.Visible = false
+InfoBoxFrame.ZIndex = 20
+InfoBoxFrame.Parent = ScreenGui
+
+local InfoBoxCorner = Instance.new("UICorner")
+InfoBoxCorner.CornerRadius = UDim.new(0, 8)
+InfoBoxCorner.Parent = InfoBoxFrame
+
+local InfoBoxStroke = Instance.new("UIStroke")
+InfoBoxStroke.Color = Color3.fromRGB(0, 185, 255)
+InfoBoxStroke.Thickness = 1.5
+InfoBoxStroke.Parent = InfoBoxFrame
+
+local InfoBoxTitle = Instance.new("TextLabel")
+InfoBoxTitle.Size = UDim2.new(1, -34, 0, 24)
+InfoBoxTitle.Position = UDim2.new(0, 8, 0, 2)
+InfoBoxTitle.BackgroundTransparency = 1
+InfoBoxTitle.Text = "TARGET INFO"
+InfoBoxTitle.TextColor3 = Color3.fromRGB(80, 220, 255)
+InfoBoxTitle.TextSize = 11
+InfoBoxTitle.Font = Enum.Font.Code
+InfoBoxTitle.TextXAlignment = Enum.TextXAlignment.Left
+InfoBoxTitle.ZIndex = 21
+InfoBoxTitle.Parent = InfoBoxFrame
+
+local InfoBoxClose = Instance.new("TextButton")
+InfoBoxClose.Size = UDim2.new(0, 22, 0, 22)
+InfoBoxClose.Position = UDim2.new(1, -26, 0, 3)
+InfoBoxClose.BackgroundColor3 = Color3.fromRGB(25, 45, 70)
+InfoBoxClose.Text = "X"
+InfoBoxClose.TextColor3 = Color3.fromRGB(110, 230, 255)
+InfoBoxClose.TextSize = 12
+InfoBoxClose.Font = Enum.Font.Code
+InfoBoxClose.ZIndex = 21
+InfoBoxClose.Parent = InfoBoxFrame
+
+local InfoBoxCloseCorner = Instance.new("UICorner")
+InfoBoxCloseCorner.CornerRadius = UDim.new(0, 4)
+InfoBoxCloseCorner.Parent = InfoBoxClose
+
 local InfoReadoutText = Instance.new("TextLabel")
 InfoReadoutText.Name = "InfoReadoutText"
-InfoReadoutText.Size = UDim2.new(0, 235, 0, 175)
-InfoReadoutText.Position = UDim2.new(0.56, 0, 0.25, 0)
+InfoReadoutText.Size = UDim2.new(1, -16, 1, -30)
+InfoReadoutText.Position = UDim2.new(0, 8, 0, 26)
 InfoReadoutText.BackgroundTransparency = 1
 InfoReadoutText.BorderSizePixel = 0
 InfoReadoutText.Text = ""
 InfoReadoutText.TextColor3 = Color3.fromRGB(80, 225, 255)
-InfoReadoutText.TextStrokeColor3 = Color3.fromRGB(5, 15, 28)
-InfoReadoutText.TextStrokeTransparency = 0.15
-InfoReadoutText.TextSize = 12
+InfoReadoutText.TextSize = 11
 InfoReadoutText.Font = Enum.Font.Code
 InfoReadoutText.TextXAlignment = Enum.TextXAlignment.Left
 InfoReadoutText.TextYAlignment = Enum.TextYAlignment.Top
 InfoReadoutText.TextWrapped = true
-InfoReadoutText.Visible = false
-InfoReadoutText.ZIndex = 20
-InfoReadoutText.Parent = ScreenGui
-
-local CloseInfoButton = Instance.new("TextButton")
-CloseInfoButton.Name = "CloseInfoButton"
-CloseInfoButton.Size = UDim2.new(0, 22, 0, 22)
-CloseInfoButton.Position = UDim2.new(1, -24, 0, 0)
-CloseInfoButton.BackgroundColor3 = Color3.fromRGB(20, 40, 65)
-CloseInfoButton.BackgroundTransparency = 0.25
-CloseInfoButton.Text = "X"
-CloseInfoButton.TextColor3 = Color3.fromRGB(110, 230, 255)
-CloseInfoButton.TextSize = 12
-CloseInfoButton.Font = Enum.Font.Code
-CloseInfoButton.Visible = false
-CloseInfoButton.ZIndex = 21
-CloseInfoButton.Parent = InfoReadoutText
-
-local CloseInfoCorner = Instance.new("UICorner")
-CloseInfoCorner.CornerRadius = UDim.new(0, 4)
-CloseInfoCorner.Parent = CloseInfoButton
+InfoReadoutText.ZIndex = 21
+InfoReadoutText.Parent = InfoBoxFrame
 
 local ScanStatusLabel = Instance.new("TextLabel")
 ScanStatusLabel.Name = "ScanStatusLabel"
-ScanStatusLabel.Size = UDim2.new(0, 200, 0, 26)
-ScanStatusLabel.Position = UDim2.new(0.5, -100, 0.08, 0)
+ScanStatusLabel.Size = UDim2.new(0, 210, 0, 26)
+ScanStatusLabel.Position = UDim2.new(0.5, -105, 0.08, 0)
 ScanStatusLabel.BackgroundTransparency = 1
 ScanStatusLabel.Text = ""
 ScanStatusLabel.TextColor3 = Color3.fromRGB(80, 225, 255)
@@ -259,7 +287,7 @@ local typeState = {
 	totalChars = 0,
 	shownCount = 0,
 	accumulator = 0,
-	charsPerSecond = 175
+	charsPerSecond = 180
 }
 
 local updatePlayerList
@@ -601,7 +629,7 @@ end
 
 local function updateSmoothTypewriter(dt)
 	if not typeState.active then return end
-	if not InfoReadoutText.Visible then
+	if not InfoBoxFrame.Visible then
 		typeState.active = false
 		return
 	end
@@ -633,15 +661,14 @@ local function inspectTargetWithCamera(targetInfo)
 	end
 	refreshButtonStates()
 
-	InfoReadoutText.Visible = true
-	CloseInfoButton.Visible = true
+	InfoBoxTitle.Text = "INFO://" .. string.sub(targetInfo.displayName, 1, 16)
+	InfoBoxFrame.Visible = true
 	startSmoothTypewriter(buildTargetReport(targetInfo))
 end
 
-CloseInfoButton.MouseButton1Click:Connect(function()
+InfoBoxClose.MouseButton1Click:Connect(function()
 	typeState.active = false
-	InfoReadoutText.Visible = false
-	CloseInfoButton.Visible = false
+	InfoBoxFrame.Visible = false
 end)
 
 ToggleButton.MouseButton1Click:Connect(function()
@@ -788,7 +815,7 @@ ScanButton.MouseButton1Click:Connect(function()
 		lastBotScanTick = tick()
 		scanTargetsFast()
 
-		task.delay(4.5, function()
+		task.delay(3, function()
 			if scanToken == currentScanToken and scanningEnabled then
 				ScanStatusLabel.Visible = false
 			end
