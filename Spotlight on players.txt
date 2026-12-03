@@ -273,9 +273,6 @@ local lastMoveTick = 0
 
 local scanningEnabled = false
 local espCache = {}
-local lastBotScanTick = 0
-local scanStartClock = 0
-local scanToken = 0
 
 local redTrackedTargets = {}
 local trackedButtons = {}
@@ -288,7 +285,7 @@ local typeState = {
 	totalChars = 0,
 	shownCount = 0,
 	accumulator = 0,
-	charsPerSecond = 180
+	charsPerSecond = 220
 }
 
 local updatePlayerList
@@ -788,7 +785,7 @@ local function addESP(character, modelName)
 	}
 end
 
-local function scanTargetsFast()
+local function scanTargetsImmediate()
 	for _, player in ipairs(Players:GetPlayers()) do
 		if player ~= LocalPlayer and player.Character then
 			addESP(player.Character, player.Name)
@@ -806,22 +803,13 @@ end
 
 ScanButton.MouseButton1Click:Connect(function()
 	scanningEnabled = not scanningEnabled
-	scanToken += 1
-	local currentScanToken = scanToken
 
 	if scanningEnabled then
-		scanStartClock = os.clock()
 		ScanButton.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
 		ScanStatusLabel.Text = "🔍 กำลังสแกนเป้าหมาย"
 		ScanStatusLabel.Visible = true
-		lastBotScanTick = tick()
-		scanTargetsFast()
-
-		task.delay(3, function()
-			if scanToken == currentScanToken and scanningEnabled then
-				ScanStatusLabel.Visible = false
-			end
-		end)
+		scanTargetsImmediate()
+		ScanStatusLabel.Visible = false
 	else
 		ScanStatusLabel.Visible = false
 		ScanButton.BackgroundColor3 = Color3.fromRGB(35, 35, 40)
@@ -881,16 +869,7 @@ RunService.RenderStepped:Connect(function(dt)
 	updateSmoothTypewriter(dt)
 
 	if scanningEnabled then
-		if (os.clock() - scanStartClock) <= 3 then
-			local now = tick()
-			if now - lastBotScanTick >= 0.15 then
-				lastBotScanTick = now
-				scanTargetsFast()
-			end
-		else
-			ScanStatusLabel.Visible = false
-		end
-
+		scanTargetsImmediate()
 		for char, data in pairs(espCache) do
 			if data.rootPart and data.textLabel and data.rootPart.Parent then
 				local pos = data.rootPart.Position
@@ -1242,7 +1221,6 @@ Players.PlayerAdded:Connect(function(player)
 	if not isBotMode then updatePlayerList() end
 	player.CharacterAdded:Connect(function(char)
 		if scanningEnabled then
-			task.wait(0.2)
 			addESP(char, player.Name)
 		end
 	end)
@@ -1295,7 +1273,7 @@ ResetButton.MouseButton1Down:Connect(function()
 				isHolding = false
 				break
 			end
-			task.wait(0.1)
+			task.wait(0.05)
 		end
 	end)
 end)
