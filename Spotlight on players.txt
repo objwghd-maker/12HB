@@ -260,7 +260,6 @@ local redTrackedTargets = {}
 local trackedButtons = {}
 
 local typewriterToken = 0
-
 local updatePlayerList
 
 local function stopWalkFollow()
@@ -301,10 +300,19 @@ local function refreshButtonStates()
 	for targetKey, entry in pairs(trackedButtons) do
 		local isRed = (redTrackedTargets[targetKey] ~= nil)
 		local isFollowed = (followTargetPlayer ~= nil and entry.player == followTargetPlayer)
+
+		if entry.avatarBtn and entry.avatarBtn.Parent then
+			if isRed then
+				entry.avatarBtn.BackgroundColor3 = Color3.fromRGB(200, 25, 25)
+			else
+				entry.avatarBtn.BackgroundColor3 = entry.defaultAvatarBg
+			end
+		end
+
 		if entry.button and entry.button.Parent then
 			if isRed then
-				entry.button.BackgroundColor3 = Color3.fromRGB(110, 15, 20)
-				entry.button.TextColor3 = Color3.fromRGB(255, 65, 65)
+				entry.button.BackgroundColor3 = Color3.fromRGB(115, 15, 20)
+				entry.button.TextColor3 = Color3.fromRGB(255, 70, 70)
 			elseif isFollowed then
 				entry.button.BackgroundColor3 = Color3.fromRGB(20, 130, 70)
 				entry.button.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -853,110 +861,52 @@ local function teleportToModelFront(targetModel)
 	end
 end
 
-local SCROLL_CANCEL_THRESHOLD = 14
-
-local function bindNameButtonInteractions(playerButton, targetInfo)
+local function bindRedMarkHold(avatarButton, targetInfo)
 	local holdToken = 0
 	local isPressing = false
-	local triggeredAction = false
-	local pressStartPos = nil
+	local startPos = nil
 
-	playerButton.MouseButton1Down:Connect(function(inputX, inputY)
-		local isCurrentlyRed = (redTrackedTargets[targetInfo.key] ~= nil)
-		isPressing = true
-		triggeredAction = false
-		pressStartPos = Vector2.new(inputX, inputY)
-		holdToken += 1
-		local currentHold = holdToken
-
-		task.spawn(function()
+	avatarButton.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			isPressing = true
+			startPos = input.Position
+			holdToken += 1
+			local currentHold = holdToken
+			local isCurrentlyRed = (redTrackedTargets[targetInfo.key] ~= nil)
 			local requiredTime = isCurrentlyRed and 2 or 3
-			local elapsed = 0
-			while isPressing and holdToken == currentHold and not triggeredAction do
-				task.wait(0.05)
-				elapsed += 0.05
-				if elapsed >= requiredTime then
-					if isPressing and holdToken == currentHold and not triggeredAction then
-						triggeredAction = true
+
+			task.spawn(function()
+				local startTime = tick()
+				while isPressing and holdToken == currentHold do
+					if tick() - startTime >= requiredTime then
 						isPressing = false
 						if isCurrentlyRed then
 							stopRedLockForKey(targetInfo.key)
 						else
 							startRedLock(targetInfo)
 						end
+						break
 					end
-					break
+					task.wait(0.05)
 				end
-			end
-		end)
+			end)
+		end
 	end)
 
-	local function cancelPressIfScrolled(inputX, inputY)
-		if not isPressing or not pressStartPos then return end
-		local moved = (Vector2.new(inputX, inputY) - pressStartPos).Magnitude
-		if moved > SCROLL_CANCEL_THRESHOLD then
+	avatarButton.InputChanged:Connect(function(input)
+		if isPressing and startPos and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+			if (input.Position - startPos).Magnitude > 10 then
+				isPressing = false
+				holdToken += 1
+			end
+		end
+	end)
+
+	avatarButton.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
 			isPressing = false
-			triggeredAction = true
 			holdToken += 1
 		end
-	end
-
-	playerButton.MouseMoved:Connect(function(x, y)
-		cancelPressIfScrolled(x, y)
-	end)
-
-	playerButton.InputChanged:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement then
-			cancelPressIfScrolled(input.Position.X, input.Position.Y)
-		end
-	end)
-
-	playerButton.MouseButton1Up:Connect(function()
-		if not isPressing then return end
-		isPressing = false
-		holdToken += 1
-
-		if triggeredAction then
-			return
-		end
-
-		if redTrackedTargets[targetInfo.key] ~= nil then
-			return
-		end
-
-		if isWalkFollowPickerMode and not targetInfo.isBot and targetInfo.player then
-			if followTargetPlayer == targetInfo.player then
-				stopWalkFollow()
-				Title.Text = "WALK FOLLOW LIST"
-			else
-				followTargetPlayer = targetInfo.player
-				lastMoveTick = 0
-				Title.Text = "เดินตาม: " .. targetInfo.player.DisplayName
-			end
-			refreshButtonStates()
-			return
-		end
-
-		if targetInfo.isBot then
-			if activeSpectatingModel == targetInfo.model then
-				activeSpectatingModel = nil
-				Title.Text = "BOT SPECTATE"
-			else
-				activeSpectatingModel = targetInfo.model
-				activeSpectatingPlayer = nil
-				Title.Text = "ส่องบอท: " .. targetInfo.modelName
-			end
-		else
-			if activeSpectatingPlayer == targetInfo.player then
-				activeSpectatingPlayer = nil
-				Title.Text = "PLAYER SPECTATE"
-			else
-				activeSpectatingPlayer = targetInfo.player
-				activeSpectatingModel = nil
-				Title.Text = "ส่อง: " .. targetInfo.player.DisplayName
-			end
-		end
-		refreshButtonStates()
 	end)
 end
 
@@ -967,16 +917,31 @@ local function createTargetRow(targetInfo, avatarIsBot)
 	ItemFrame.BackgroundTransparency = 1
 	ItemFrame.Parent = ScrollingFrame
 
-	local AvatarImage = Instance.new("ImageLabel")
-	AvatarImage.Name = "AvatarImage"
-	AvatarImage.Size = UDim2.new(0, 26, 0, 26)
-	AvatarImage.Position = UDim2.new(0, 2, 0.5, -13)
-	AvatarImage.BackgroundColor3 = avatarIsBot and Color3.fromRGB(45, 45, 55) or Color3.fromRGB(30, 30, 38)
-	AvatarImage.Parent = ItemFrame
+	local defaultAvatarBg = avatarIsBot and Color3.fromRGB(45, 45, 55) or Color3.fromRGB(30, 30, 38)
+
+	local AvatarButton = Instance.new("TextButton")
+	AvatarButton.Name = "AvatarButton"
+	AvatarButton.Size = UDim2.new(0, 26, 0, 26)
+	AvatarButton.Position = UDim2.new(0, 2, 0.5, -13)
+	AvatarButton.BackgroundColor3 = defaultAvatarBg
+	AvatarButton.Text = ""
+	AvatarButton.AutoButtonColor = false
+	AvatarButton.Parent = ItemFrame
 
 	local AvatarCorner = Instance.new("UICorner")
 	AvatarCorner.CornerRadius = UDim.new(1, 0)
-	AvatarCorner.Parent = AvatarImage
+	AvatarCorner.Parent = AvatarButton
+
+	local AvatarImage = Instance.new("ImageLabel")
+	AvatarImage.Name = "AvatarImage"
+	AvatarImage.Size = UDim2.new(1, -4, 1, -4)
+	AvatarImage.Position = UDim2.new(0, 2, 0, 2)
+	AvatarImage.BackgroundTransparency = 1
+	AvatarImage.Parent = AvatarButton
+
+	local AvatarImgCorner = Instance.new("UICorner")
+	AvatarImgCorner.CornerRadius = UDim.new(1, 0)
+	AvatarImgCorner.Parent = AvatarImage
 
 	if avatarIsBot then
 		local AvatarText = Instance.new("TextLabel")
@@ -984,7 +949,7 @@ local function createTargetRow(targetInfo, avatarIsBot)
 		AvatarText.BackgroundTransparency = 1
 		AvatarText.Text = "🤖"
 		AvatarText.TextSize = 12
-		AvatarText.Parent = AvatarImage
+		AvatarText.Parent = AvatarButton
 	elseif targetInfo.player then
 		local targetUserId = targetInfo.player.UserId
 		task.spawn(function()
@@ -1043,12 +1008,50 @@ local function createTargetRow(targetInfo, avatarIsBot)
 
 	trackedButtons[targetInfo.key] = {
 		button = PlayerButton,
+		avatarBtn = AvatarButton,
+		defaultAvatarBg = defaultAvatarBg,
 		player = targetInfo.player,
 		model = targetInfo.model,
 		defaultColor = defaultTextColor
 	}
 
-	bindNameButtonInteractions(PlayerButton, targetInfo)
+	bindRedMarkHold(AvatarButton, targetInfo)
+
+	PlayerButton.MouseButton1Click:Connect(function()
+		if isWalkFollowPickerMode and not targetInfo.isBot and targetInfo.player then
+			if followTargetPlayer == targetInfo.player then
+				stopWalkFollow()
+				Title.Text = "WALK FOLLOW LIST"
+			else
+				followTargetPlayer = targetInfo.player
+				lastMoveTick = 0
+				Title.Text = "เดินตาม: " .. targetInfo.player.DisplayName
+			end
+			refreshButtonStates()
+			return
+		end
+
+		if targetInfo.isBot then
+			if activeSpectatingModel == targetInfo.model then
+				activeSpectatingModel = nil
+				Title.Text = "BOT SPECTATE"
+			else
+				activeSpectatingModel = targetInfo.model
+				activeSpectatingPlayer = nil
+				Title.Text = "ส่องบอท: " .. targetInfo.modelName
+			end
+		else
+			if activeSpectatingPlayer == targetInfo.player then
+				activeSpectatingPlayer = nil
+				Title.Text = "PLAYER SPECTATE"
+			else
+				activeSpectatingPlayer = targetInfo.player
+				activeSpectatingModel = nil
+				Title.Text = "ส่อง: " .. targetInfo.player.DisplayName
+			end
+		end
+		refreshButtonStates()
+	end)
 
 	TpButton.MouseButton1Click:Connect(function()
 		if targetInfo.isBot and targetInfo.model then
@@ -1075,7 +1078,7 @@ updatePlayerList = function()
 	if isWalkFollowPickerMode then
 		for _, player in ipairs(Players:GetPlayers()) do
 			if player ~= LocalPlayer then
-				local targetKey = "WF_" .. tostring(player.UserId)
+				local targetKey = "P_" .. tostring(player.UserId)
 				local targetInfo = {
 					key = targetKey,
 					isBot = false,
