@@ -274,6 +274,7 @@ local lastMoveTick = 0
 local scanningEnabled = false
 local espCache = {}
 local lastBotScanTick = 0
+local scanStartClock = 0
 local scanToken = 0
 
 local redTrackedTargets = {}
@@ -809,6 +810,7 @@ ScanButton.MouseButton1Click:Connect(function()
 	local currentScanToken = scanToken
 
 	if scanningEnabled then
+		scanStartClock = os.clock()
 		ScanButton.BackgroundColor3 = Color3.fromRGB(150, 0, 0)
 		ScanStatusLabel.Text = "🔍 กำลังสแกนเป้าหมาย"
 		ScanStatusLabel.Visible = true
@@ -879,10 +881,14 @@ RunService.RenderStepped:Connect(function(dt)
 	updateSmoothTypewriter(dt)
 
 	if scanningEnabled then
-		local now = tick()
-		if now - lastBotScanTick >= 0.2 then
-			lastBotScanTick = now
-			scanTargetsFast()
+		if (os.clock() - scanStartClock) <= 3 then
+			local now = tick()
+			if now - lastBotScanTick >= 0.15 then
+				lastBotScanTick = now
+				scanTargetsFast()
+			end
+		else
+			ScanStatusLabel.Visible = false
 		end
 
 		for char, data in pairs(espCache) do
