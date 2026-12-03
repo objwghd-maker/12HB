@@ -256,8 +256,7 @@ local lastMoveTick = 0
 local scanningEnabled = false
 local espCache = {}
 
-local redTrackedTarget = nil
-local redTrackVisuals = nil
+local redTrackedTargets = {}
 local trackedButtons = {}
 
 local typewriterToken = 0
@@ -287,20 +286,20 @@ local function resetToInitialMode()
 	end
 end
 
-local function clearRedTrackVisuals()
-	if redTrackVisuals then
-		if redTrackVisuals.highlight then redTrackVisuals.highlight:Destroy() end
-		if redTrackVisuals.billboard then redTrackVisuals.billboard:Destroy() end
-		if redTrackVisuals.beam then redTrackVisuals.beam:Destroy() end
-		if redTrackVisuals.targetAtt then redTrackVisuals.targetAtt:Destroy() end
-		if redTrackVisuals.localAtt then redTrackVisuals.localAtt:Destroy() end
-		redTrackVisuals = nil
-	end
+local function clearSingleRedVisuals(redEntry)
+	if not redEntry or not redEntry.visuals then return end
+	local v = redEntry.visuals
+	if v.highlight then v.highlight:Destroy() end
+	if v.billboard then v.billboard:Destroy() end
+	if v.beam then v.beam:Destroy() end
+	if v.targetAtt then v.targetAtt:Destroy() end
+	if v.localAtt then v.localAtt:Destroy() end
+	redEntry.visuals = nil
 end
 
 local function refreshButtonStates()
 	for targetKey, entry in pairs(trackedButtons) do
-		local isRed = (redTrackedTarget ~= nil and redTrackedTarget.key == targetKey)
+		local isRed = (redTrackedTargets[targetKey] ~= nil)
 		local isFollowed = (followTargetPlayer ~= nil and entry.player == followTargetPlayer)
 		if entry.button and entry.button.Parent then
 			if isRed then
@@ -323,132 +322,150 @@ local function refreshButtonStates()
 	end
 end
 
-local function stopRedLock()
-	redTrackedTarget = nil
-	clearRedTrackVisuals()
-	refreshButtonStates()
+local function stopRedLockForKey(targetKey)
+	local redEntry = redTrackedTargets[targetKey]
+	if redEntry then
+		clearSingleRedVisuals(redEntry)
+		redTrackedTargets[targetKey] = nil
+		refreshButtonStates()
+	end
+end
+
+local function createRedVisualsForChar(redEntry, char)
+	clearSingleRedVisuals(redEntry)
+	if not char or not char:FindFirstChild("HumanoidRootPart") then return end
+	local hrp = char.HumanoidRootPart
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "RedLockHighlight"
+	highlight.Adornee = char
+	highlight.FillColor = Color3.fromRGB(255, 0, 0)
+	highlight.FillTransparency = 0.45
+	highlight.OutlineColor = Color3.fromRGB(255, 60, 60)
+	highlight.OutlineTransparency = 0
+	highlight.Parent = char
+
+	local billboard = Instance.new("BillboardGui")
+	billboard.Name = "RedLockTag"
+	billboard.Adornee = hrp
+	billboard.Size = UDim2.new(0, 170, 0, 26)
+	billboard.StudsOffset = Vector3.new(0, 3.2, 0)
+	billboard.AlwaysOnTop = true
+	billboard.Parent = char
+
+	local label = Instance.new("TextLabel")
+	label.Size = UDim2.new(1, 0, 1, 0)
+	label.BackgroundTransparency = 1
+	label.Text = redEntry.targetInfo.displayName
+	label.TextColor3 = Color3.fromRGB(255, 50, 50)
+	label.TextStrokeColor3 = Color3.fromRGB(20, 0, 0)
+	label.TextStrokeTransparency = 0.15
+	label.TextSize = 13
+	label.Font = Enum.Font.GothamBold
+	label.Parent = billboard
+
+	local targetAtt = Instance.new("Attachment")
+	targetAtt.Name = "RedLockTargetAtt"
+	targetAtt.Parent = hrp
+
+	local localAtt = Instance.new("Attachment")
+	localAtt.Name = "RedLockLocalAtt"
+	if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+		localAtt.Parent = LocalPlayer.Character.HumanoidRootPart
+	end
+
+	local beam = Instance.new("Beam")
+	beam.Name = "RedLockPath"
+	beam.Attachment0 = localAtt
+	beam.Attachment1 = targetAtt
+	beam.Color = ColorSequence.new(Color3.fromRGB(255, 35, 35))
+	beam.Width0 = 0.14
+	beam.Width1 = 0.14
+	beam.FaceCamera = true
+	beam.LightEmission = 0.6
+	beam.Parent = workspace
+
+	redEntry.visuals = {
+		highlight = highlight,
+		billboard = billboard,
+		beam = beam,
+		targetAtt = targetAtt,
+		localAtt = localAtt
+	}
 end
 
 local function startRedLock(targetInfo)
-	stopRedLock()
-	redTrackedTarget = targetInfo
+	local existing = redTrackedTargets[targetInfo.key]
+	if existing then
+		clearSingleRedVisuals(existing)
+	end
+
+	local redEntry = {
+		targetInfo = targetInfo,
+		visuals = nil
+	}
+	redTrackedTargets[targetInfo.key] = redEntry
 	refreshButtonStates()
 
 	local char = targetInfo.getCharacter()
-	if char and char:FindFirstChild("HumanoidRootPart") then
-		local hrp = char.HumanoidRootPart
-
-		local highlight = Instance.new("Highlight")
-		highlight.Name = "RedLockHighlight"
-		highlight.Adornee = char
-		highlight.FillColor = Color3.fromRGB(255, 0, 0)
-		highlight.FillTransparency = 0.45
-		highlight.OutlineColor = Color3.fromRGB(255, 60, 60)
-		highlight.OutlineTransparency = 0
-		highlight.Parent = char
-
-		local billboard = Instance.new("BillboardGui")
-		billboard.Name = "RedLockTag"
-		billboard.Adornee = hrp
-		billboard.Size = UDim2.new(0, 170, 0, 26)
-		billboard.StudsOffset = Vector3.new(0, 3.2, 0)
-		billboard.AlwaysOnTop = true
-		billboard.Parent = char
-
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.new(1, 0, 1, 0)
-		label.BackgroundTransparency = 1
-		label.Text = targetInfo.displayName
-		label.TextColor3 = Color3.fromRGB(255, 50, 50)
-		label.TextStrokeColor3 = Color3.fromRGB(20, 0, 0)
-		label.TextStrokeTransparency = 0.15
-		label.TextSize = 13
-		label.Font = Enum.Font.GothamBold
-		label.Parent = billboard
-
-		local targetAtt = Instance.new("Attachment")
-		targetAtt.Name = "RedLockTargetAtt"
-		targetAtt.Parent = hrp
-
-		local localAtt = Instance.new("Attachment")
-		localAtt.Name = "RedLockLocalAtt"
-		if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
-			localAtt.Parent = LocalPlayer.Character.HumanoidRootPart
-		end
-
-		local beam = Instance.new("Beam")
-		beam.Name = "RedLockPath"
-		beam.Attachment0 = localAtt
-		beam.Attachment1 = targetAtt
-		beam.Color = ColorSequence.new(Color3.fromRGB(255, 35, 35))
-		beam.Width0 = 0.14
-		beam.Width1 = 0.14
-		beam.FaceCamera = true
-		beam.LightEmission = 0.6
-		beam.Parent = workspace
-
-		redTrackVisuals = {
-			highlight = highlight,
-			billboard = billboard,
-			beam = beam,
-			targetAtt = targetAtt,
-			localAtt = localAtt
-		}
+	if char then
+		createRedVisualsForChar(redEntry, char)
 	end
 end
 
-local function updateRedTrackVisuals()
-	if not redTrackedTarget then return end
-	local char = redTrackedTarget.getCharacter()
-	if not char or not char.Parent or not char:FindFirstChild("HumanoidRootPart") then
-		if redTrackedTarget.isBot then
-			local replacement = nil
-			for _, obj in ipairs(workspace:GetDescendants()) do
-				if obj:IsA("Model") and obj.Name == redTrackedTarget.modelName and obj:FindFirstChild("Humanoid") and obj.Humanoid.Health > 0 and obj:FindFirstChild("HumanoidRootPart") then
-					local isPlayerChar = false
-					for _, p in ipairs(Players:GetPlayers()) do
-						if p.Character == obj then isPlayerChar = true break end
+local function updateAllRedTrackVisuals()
+	for targetKey, redEntry in pairs(redTrackedTargets) do
+		local tInfo = redEntry.targetInfo
+		if not tInfo.isBot and tInfo.player and not tInfo.player.Parent then
+			stopRedLockForKey(targetKey)
+		else
+			local char = tInfo.getCharacter()
+			if not char or not char.Parent or not char:FindFirstChild("HumanoidRootPart") then
+				if tInfo.isBot then
+					local replacement = nil
+					for _, obj in ipairs(workspace:GetDescendants()) do
+						if obj:IsA("Model") and obj.Name == tInfo.modelName and obj:FindFirstChild("Humanoid") and obj.Humanoid.Health > 0 and obj:FindFirstChild("HumanoidRootPart") then
+							local isPlayerChar = false
+							for _, p in ipairs(Players:GetPlayers()) do
+								if p.Character == obj then isPlayerChar = true break end
+							end
+							if not isPlayerChar then
+								replacement = obj
+								break
+							end
+						end
 					end
-					if not isPlayerChar then
-						replacement = obj
-						break
+					if replacement then
+						tInfo.model = replacement
+						char = replacement
+						createRedVisualsForChar(redEntry, char)
+					end
+				end
+			else
+				local hrp = char.HumanoidRootPart
+				if not redEntry.visuals then
+					createRedVisualsForChar(redEntry, char)
+				else
+					if redEntry.visuals.highlight and redEntry.visuals.highlight.Adornee ~= char then
+						redEntry.visuals.highlight.Adornee = char
+					end
+					if redEntry.visuals.billboard and redEntry.visuals.billboard.Adornee ~= hrp then
+						redEntry.visuals.billboard.Adornee = hrp
+					end
+					if redEntry.visuals.targetAtt and redEntry.visuals.targetAtt.Parent ~= hrp then
+						redEntry.visuals.targetAtt.Parent = hrp
+					end
+					local myHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+					if myHRP and redEntry.visuals.localAtt then
+						if redEntry.visuals.localAtt.Parent ~= myHRP then
+							redEntry.visuals.localAtt.Parent = myHRP
+						end
+						if redEntry.visuals.beam and not redEntry.visuals.beam.Parent then
+							redEntry.visuals.beam.Parent = workspace
+						end
 					end
 				end
 			end
-			if replacement then
-				redTrackedTarget.model = replacement
-				char = replacement
-			else
-				return
-			end
-		else
-			return
-		end
-	end
-
-	local hrp = char.HumanoidRootPart
-	if not redTrackVisuals then
-		startRedLock(redTrackedTarget)
-		return
-	end
-
-	if redTrackVisuals.highlight and redTrackVisuals.highlight.Adornee ~= char then
-		redTrackVisuals.highlight.Adornee = char
-	end
-	if redTrackVisuals.billboard and redTrackVisuals.billboard.Adornee ~= hrp then
-		redTrackVisuals.billboard.Adornee = hrp
-	end
-	if redTrackVisuals.targetAtt and redTrackVisuals.targetAtt.Parent ~= hrp then
-		redTrackVisuals.targetAtt.Parent = hrp
-	end
-
-	local myHRP = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-	if myHRP and redTrackVisuals.localAtt then
-		if redTrackVisuals.localAtt.Parent ~= myHRP then
-			redTrackVisuals.localAtt.Parent = myHRP
-		end
-		if redTrackVisuals.beam and not redTrackVisuals.beam.Parent then
-			redTrackVisuals.beam.Parent = workspace
 		end
 	end
 end
@@ -785,7 +802,7 @@ RunService.RenderStepped:Connect(function()
 		end
 	end
 
-	updateRedTrackVisuals()
+	updateAllRedTrackVisuals()
 	updateWalkFollow()
 
 	if scanningEnabled then
@@ -836,25 +853,62 @@ local function teleportToModelFront(targetModel)
 	end
 end
 
+local SCROLL_CANCEL_THRESHOLD = 14
+
 local function bindNameButtonInteractions(playerButton, targetInfo)
 	local holdToken = 0
 	local isPressing = false
-	local triggeredLongHold = false
-	local clickTimes = {}
+	local triggeredAction = false
+	local pressStartPos = nil
 
-	playerButton.MouseButton1Down:Connect(function()
+	playerButton.MouseButton1Down:Connect(function(inputX, inputY)
+		local isCurrentlyRed = (redTrackedTargets[targetInfo.key] ~= nil)
 		isPressing = true
-		triggeredLongHold = false
+		triggeredAction = false
+		pressStartPos = Vector2.new(inputX, inputY)
 		holdToken += 1
 		local currentHold = holdToken
 
 		task.spawn(function()
-			task.wait(2)
-			if isPressing and holdToken == currentHold and not triggeredLongHold then
-				triggeredLongHold = true
-				startRedLock(targetInfo)
+			local requiredTime = isCurrentlyRed and 2 or 3
+			local elapsed = 0
+			while isPressing and holdToken == currentHold and not triggeredAction do
+				task.wait(0.05)
+				elapsed += 0.05
+				if elapsed >= requiredTime then
+					if isPressing and holdToken == currentHold and not triggeredAction then
+						triggeredAction = true
+						isPressing = false
+						if isCurrentlyRed then
+							stopRedLockForKey(targetInfo.key)
+						else
+							startRedLock(targetInfo)
+						end
+					end
+					break
+				end
 			end
 		end)
+	end)
+
+	local function cancelPressIfScrolled(inputX, inputY)
+		if not isPressing or not pressStartPos then return end
+		local moved = (Vector2.new(inputX, inputY) - pressStartPos).Magnitude
+		if moved > SCROLL_CANCEL_THRESHOLD then
+			isPressing = false
+			triggeredAction = true
+			holdToken += 1
+		end
+	end
+
+	playerButton.MouseMoved:Connect(function(x, y)
+		cancelPressIfScrolled(x, y)
+	end)
+
+	playerButton.InputChanged:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement then
+			cancelPressIfScrolled(input.Position.X, input.Position.Y)
+		end
 	end)
 
 	playerButton.MouseButton1Up:Connect(function()
@@ -862,37 +916,11 @@ local function bindNameButtonInteractions(playerButton, targetInfo)
 		isPressing = false
 		holdToken += 1
 
-		if triggeredLongHold then
+		if triggeredAction then
 			return
 		end
 
-		local now = tick()
-		table.insert(clickTimes, now)
-
-		local recentClicks = {}
-		for _, t in ipairs(clickTimes) do
-			if now - t <= 0.75 then
-				table.insert(recentClicks, t)
-			end
-		end
-		clickTimes = recentClicks
-
-		local isThisTargetRed = (redTrackedTarget ~= nil and redTrackedTarget.key == targetInfo.key)
-		if isThisTargetRed and #clickTimes >= 2 then
-			clickTimes = {}
-			stopRedLock()
-			if targetInfo.isBot then
-				if activeSpectatingModel == targetInfo.model then
-					activeSpectatingModel = nil
-					Title.Text = "BOT SPECTATE"
-				end
-			else
-				if activeSpectatingPlayer == targetInfo.player then
-					activeSpectatingPlayer = nil
-					Title.Text = isWalkFollowPickerMode and "WALK FOLLOW LIST" or "PLAYER SPECTATE"
-				end
-			end
-			refreshButtonStates()
+		if redTrackedTargets[targetInfo.key] ~= nil then
 			return
 		end
 
@@ -1154,8 +1182,9 @@ Players.PlayerRemoving:Connect(function(player)
 	if followTargetPlayer == player then
 		stopWalkFollow()
 	end
-	if redTrackedTarget and redTrackedTarget.player == player then
-		stopRedLock()
+	local targetKey = "P_" .. tostring(player.UserId)
+	if redTrackedTargets[targetKey] then
+		stopRedLockForKey(targetKey)
 	end
 	if activeSpectatingPlayer == player then
 		activeSpectatingPlayer = nil
