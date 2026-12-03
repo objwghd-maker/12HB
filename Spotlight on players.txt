@@ -182,67 +182,24 @@ local NoCorner = Instance.new("UICorner")
 NoCorner.CornerRadius = UDim.new(0, 6)
 NoCorner.Parent = NoButton
 
-local TerminalFrame = Instance.new("Frame")
-TerminalFrame.Name = "TerminalFrame"
-TerminalFrame.Size = UDim2.new(0, 230, 0, 175)
-TerminalFrame.Position = UDim2.new(0.55, 0, 0.25, 0)
-TerminalFrame.BackgroundColor3 = Color3.fromRGB(8, 16, 28)
-TerminalFrame.BorderSizePixel = 0
-TerminalFrame.Active = true
-TerminalFrame.Draggable = true
-TerminalFrame.Visible = false
-TerminalFrame.ZIndex = 20
-TerminalFrame.Parent = ScreenGui
-
-local TerminalCorner = Instance.new("UICorner")
-TerminalCorner.CornerRadius = UDim.new(0, 8)
-TerminalCorner.Parent = TerminalFrame
-
-local TerminalStroke = Instance.new("UIStroke")
-TerminalStroke.Color = Color3.fromRGB(0, 190, 255)
-TerminalStroke.Thickness = 1.5
-TerminalStroke.Parent = TerminalFrame
-
-local TerminalHeader = Instance.new("TextLabel")
-TerminalHeader.Size = UDim2.new(1, -34, 0, 26)
-TerminalHeader.Position = UDim2.new(0, 8, 0, 2)
-TerminalHeader.BackgroundTransparency = 1
-TerminalHeader.Text = "SYS://TARGET_SCAN"
-TerminalHeader.TextColor3 = Color3.fromRGB(70, 215, 255)
-TerminalHeader.TextSize = 11
-TerminalHeader.Font = Enum.Font.Code
-TerminalHeader.TextXAlignment = Enum.TextXAlignment.Left
-TerminalHeader.ZIndex = 21
-TerminalHeader.Parent = TerminalFrame
-
-local TerminalClose = Instance.new("TextButton")
-TerminalClose.Size = UDim2.new(0, 22, 0, 22)
-TerminalClose.Position = UDim2.new(1, -26, 0, 4)
-TerminalClose.BackgroundColor3 = Color3.fromRGB(15, 35, 58)
-TerminalClose.Text = "X"
-TerminalClose.TextColor3 = Color3.fromRGB(90, 220, 255)
-TerminalClose.TextSize = 12
-TerminalClose.Font = Enum.Font.Code
-TerminalClose.ZIndex = 21
-TerminalClose.Parent = TerminalFrame
-
-local TerminalCloseCorner = Instance.new("UICorner")
-TerminalCloseCorner.CornerRadius = UDim.new(0, 4)
-TerminalCloseCorner.Parent = TerminalClose
-
-local TerminalBody = Instance.new("TextLabel")
-TerminalBody.Size = UDim2.new(1, -16, 1, -34)
-TerminalBody.Position = UDim2.new(0, 8, 0, 28)
-TerminalBody.BackgroundTransparency = 1
-TerminalBody.Text = ""
-TerminalBody.TextColor3 = Color3.fromRGB(80, 225, 255)
-TerminalBody.TextSize = 11
-TerminalBody.Font = Enum.Font.Code
-TerminalBody.TextXAlignment = Enum.TextXAlignment.Left
-TerminalBody.TextYAlignment = Enum.TextYAlignment.Top
-TerminalBody.TextWrapped = true
-TerminalBody.ZIndex = 21
-TerminalBody.Parent = TerminalFrame
+local InfoReadoutText = Instance.new("TextLabel")
+InfoReadoutText.Name = "InfoReadoutText"
+InfoReadoutText.Size = UDim2.new(0, 240, 0, 180)
+InfoReadoutText.Position = UDim2.new(0.58, 0, 0.25, 0)
+InfoReadoutText.BackgroundTransparency = 1
+InfoReadoutText.BorderSizePixel = 0
+InfoReadoutText.Text = ""
+InfoReadoutText.TextColor3 = Color3.fromRGB(75, 220, 255)
+InfoReadoutText.TextStrokeColor3 = Color3.fromRGB(5, 15, 28)
+InfoReadoutText.TextStrokeTransparency = 0.2
+InfoReadoutText.TextSize = 12
+InfoReadoutText.Font = Enum.Font.Code
+InfoReadoutText.TextXAlignment = Enum.TextXAlignment.Left
+InfoReadoutText.TextYAlignment = Enum.TextYAlignment.Top
+InfoReadoutText.TextWrapped = true
+InfoReadoutText.Visible = false
+InfoReadoutText.ZIndex = 20
+InfoReadoutText.Parent = ScreenGui
 
 local isMinimized = false
 local savedPosition = nil
@@ -258,9 +215,31 @@ local espCache = {}
 
 local redTrackedTargets = {}
 local trackedButtons = {}
+local activePressCancels = {}
 
-local typewriterToken = 0
+local typeState = {
+	active = false,
+	fullText = "",
+	chars = {},
+	totalChars = 0,
+	shownCount = 0,
+	accumulator = 0,
+	charsPerSecond = 140
+}
+
 local updatePlayerList
+
+local function cancelAllActiveHolds()
+	for _, fn in pairs(activePressCancels) do
+		if type(fn) == "function" then
+			fn()
+		end
+	end
+end
+
+ScrollingFrame:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+	cancelAllActiveHolds()
+end)
 
 local function stopWalkFollow()
 	followTargetPlayer = nil
@@ -300,15 +279,6 @@ local function refreshButtonStates()
 	for targetKey, entry in pairs(trackedButtons) do
 		local isRed = (redTrackedTargets[targetKey] ~= nil)
 		local isFollowed = (followTargetPlayer ~= nil and entry.player == followTargetPlayer)
-
-		if entry.avatarBtn and entry.avatarBtn.Parent then
-			if isRed then
-				entry.avatarBtn.BackgroundColor3 = Color3.fromRGB(200, 25, 25)
-			else
-				entry.avatarBtn.BackgroundColor3 = entry.defaultAvatarBg
-			end
-		end
-
 		if entry.button and entry.button.Parent then
 			if isRed then
 				entry.button.BackgroundColor3 = Color3.fromRGB(115, 15, 20)
@@ -574,23 +544,43 @@ local function buildTargetReport(targetInfo)
 	}, "\n")
 end
 
-local function runTypewriter(fullText)
-	typewriterToken += 1
-	local currentToken = typewriterToken
-	TerminalBody.Text = ""
+local function startSmoothTypewriter(fullText)
+	local chars = {}
+	for cluster in utf8.graphemes(fullText) do
+		local nextByte = utf8.offset(fullText, 2, cluster)
+		local seg = nextByte and string.sub(fullText, cluster, nextByte - 1) or string.sub(fullText, cluster)
+		table.insert(chars, seg)
+	end
 
-	task.spawn(function()
-		for i = 1, #fullText do
-			if typewriterToken ~= currentToken then
-				return
-			end
-			TerminalBody.Text = string.sub(fullText, 1, i) .. "█"
-			task.wait(0.02)
+	typeState.fullText = fullText
+	typeState.chars = chars
+	typeState.totalChars = #chars
+	typeState.shownCount = 0
+	typeState.accumulator = 0
+	typeState.active = true
+	InfoReadoutText.Text = "█"
+end
+
+local function updateSmoothTypewriter(dt)
+	if not typeState.active then return end
+	if not InfoReadoutText.Visible then
+		typeState.active = false
+		return
+	end
+
+	typeState.accumulator += dt * typeState.charsPerSecond
+	local addCount = math.floor(typeState.accumulator)
+	if addCount > 0 then
+		typeState.accumulator -= addCount
+		typeState.shownCount = math.min(typeState.totalChars, typeState.shownCount + addCount)
+		local partial = table.concat(typeState.chars, "", 1, typeState.shownCount)
+		if typeState.shownCount >= typeState.totalChars then
+			InfoReadoutText.Text = partial
+			typeState.active = false
+		else
+			InfoReadoutText.Text = partial .. "█"
 		end
-		if typewriterToken == currentToken then
-			TerminalBody.Text = fullText
-		end
-	end)
+	end
 end
 
 local function inspectTargetWithCamera(targetInfo)
@@ -605,15 +595,9 @@ local function inspectTargetWithCamera(targetInfo)
 	end
 	refreshButtonStates()
 
-	TerminalHeader.Text = "SYS://SCAN_" .. string.upper(string.sub(targetInfo.displayName, 1, 14))
-	TerminalFrame.Visible = true
-	runTypewriter(buildTargetReport(targetInfo))
+	InfoReadoutText.Visible = true
+	startSmoothTypewriter(buildTargetReport(targetInfo))
 end
-
-TerminalClose.MouseButton1Click:Connect(function()
-	typewriterToken += 1
-	TerminalFrame.Visible = false
-end)
 
 ToggleButton.MouseButton1Click:Connect(function()
 	isMinimized = not isMinimized
@@ -760,7 +744,7 @@ ScanButton.MouseButton1Click:Connect(function()
 	end
 end)
 
-RunService.RenderStepped:Connect(function()
+RunService.RenderStepped:Connect(function(dt)
 	if activeSpectatingPlayer then
 		if activeSpectatingPlayer.Character and activeSpectatingPlayer.Character:FindFirstChild("Humanoid") then
 			Camera.CameraSubject = activeSpectatingPlayer.Character.Humanoid
@@ -812,6 +796,7 @@ RunService.RenderStepped:Connect(function()
 
 	updateAllRedTrackVisuals()
 	updateWalkFollow()
+	updateSmoothTypewriter(dt)
 
 	if scanningEnabled then
 		for _, obj in ipairs(workspace:GetDescendants()) do
@@ -861,51 +846,110 @@ local function teleportToModelFront(targetModel)
 	end
 end
 
-local function bindRedMarkHold(avatarButton, targetInfo)
+local function bindNameButtonInteractions(playerButton, targetInfo)
 	local holdToken = 0
-	local isPressing = false
-	local startPos = nil
+	local isHolding = false
+	local holdCompleted = false
+	local pressStartPos = nil
 
-	avatarButton.InputBegan:Connect(function(input)
+	local function cancelHold()
+		isHolding = false
+		holdToken += 1
+	end
+
+	activePressCancels[targetInfo.key .. "_" .. tostring(playerButton)] = cancelHold
+
+	playerButton.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			isPressing = true
-			startPos = input.Position
+			local isAlreadyRed = (redTrackedTargets[targetInfo.key] ~= nil)
+			local targetHoldSeconds = isAlreadyRed and 2 or 3
+
+			isHolding = true
+			holdCompleted = false
+			pressStartPos = Vector2.new(input.Position.X, input.Position.Y)
 			holdToken += 1
-			local currentHold = holdToken
-			local isCurrentlyRed = (redTrackedTargets[targetInfo.key] ~= nil)
-			local requiredTime = isCurrentlyRed and 2 or 3
+			local currentToken = holdToken
 
 			task.spawn(function()
-				local startTime = tick()
-				while isPressing and holdToken == currentHold do
-					if tick() - startTime >= requiredTime then
-						isPressing = false
-						if isCurrentlyRed then
+				local elapsed = 0
+				while isHolding and holdToken == currentToken and not holdCompleted do
+					task.wait(0.05)
+					if not isHolding or holdToken ~= currentToken or holdCompleted then
+						break
+					end
+					elapsed += 0.05
+					if elapsed >= targetHoldSeconds then
+						holdCompleted = true
+						isHolding = false
+						if isAlreadyRed then
 							stopRedLockForKey(targetInfo.key)
 						else
 							startRedLock(targetInfo)
 						end
 						break
 					end
-					task.wait(0.05)
 				end
 			end)
 		end
 	end)
 
-	avatarButton.InputChanged:Connect(function(input)
-		if isPressing and startPos and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
-			if (input.Position - startPos).Magnitude > 10 then
-				isPressing = false
-				holdToken += 1
+	playerButton.InputChanged:Connect(function(input)
+		if isHolding and pressStartPos and (input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseMovement) then
+			local currentPos = Vector2.new(input.Position.X, input.Position.Y)
+			if (currentPos - pressStartPos).Magnitude > 12 then
+				cancelHold()
+				holdCompleted = true
 			end
 		end
 	end)
 
-	avatarButton.InputEnded:Connect(function(input)
+	playerButton.InputEnded:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
-			isPressing = false
-			holdToken += 1
+			local wasHolding = isHolding
+			local finishedHold = holdCompleted
+			cancelHold()
+
+			if not wasHolding or finishedHold then
+				return
+			end
+
+			if redTrackedTargets[targetInfo.key] ~= nil then
+				return
+			end
+
+			if isWalkFollowPickerMode and not targetInfo.isBot and targetInfo.player then
+				if followTargetPlayer == targetInfo.player then
+					stopWalkFollow()
+					Title.Text = "WALK FOLLOW LIST"
+				else
+					followTargetPlayer = targetInfo.player
+					lastMoveTick = 0
+					Title.Text = "เดินตาม: " .. targetInfo.player.DisplayName
+				end
+				refreshButtonStates()
+				return
+			end
+
+			if targetInfo.isBot then
+				if activeSpectatingModel == targetInfo.model then
+					activeSpectatingModel = nil
+					Title.Text = "BOT SPECTATE"
+				else
+					activeSpectatingModel = targetInfo.model
+					activeSpectatingPlayer = nil
+					Title.Text = "ส่องบอท: " .. targetInfo.modelName
+				end
+			else
+				if activeSpectatingPlayer == targetInfo.player then
+					activeSpectatingPlayer = nil
+					Title.Text = "PLAYER SPECTATE"
+				else
+					activeSpectatingPlayer = targetInfo.player
+					activeSpectatingModel = nil
+					Title.Text = "ส่อง: " .. targetInfo.player.DisplayName
+				end
+			end
+			refreshButtonStates()
 		end
 	end)
 end
@@ -917,31 +961,16 @@ local function createTargetRow(targetInfo, avatarIsBot)
 	ItemFrame.BackgroundTransparency = 1
 	ItemFrame.Parent = ScrollingFrame
 
-	local defaultAvatarBg = avatarIsBot and Color3.fromRGB(45, 45, 55) or Color3.fromRGB(30, 30, 38)
-
-	local AvatarButton = Instance.new("TextButton")
-	AvatarButton.Name = "AvatarButton"
-	AvatarButton.Size = UDim2.new(0, 26, 0, 26)
-	AvatarButton.Position = UDim2.new(0, 2, 0.5, -13)
-	AvatarButton.BackgroundColor3 = defaultAvatarBg
-	AvatarButton.Text = ""
-	AvatarButton.AutoButtonColor = false
-	AvatarButton.Parent = ItemFrame
+	local AvatarImage = Instance.new("ImageLabel")
+	AvatarImage.Name = "AvatarImage"
+	AvatarImage.Size = UDim2.new(0, 26, 0, 26)
+	AvatarImage.Position = UDim2.new(0, 2, 0.5, -13)
+	AvatarImage.BackgroundColor3 = avatarIsBot and Color3.fromRGB(45, 45, 55) or Color3.fromRGB(30, 30, 38)
+	AvatarImage.Parent = ItemFrame
 
 	local AvatarCorner = Instance.new("UICorner")
 	AvatarCorner.CornerRadius = UDim.new(1, 0)
-	AvatarCorner.Parent = AvatarButton
-
-	local AvatarImage = Instance.new("ImageLabel")
-	AvatarImage.Name = "AvatarImage"
-	AvatarImage.Size = UDim2.new(1, -4, 1, -4)
-	AvatarImage.Position = UDim2.new(0, 2, 0, 2)
-	AvatarImage.BackgroundTransparency = 1
-	AvatarImage.Parent = AvatarButton
-
-	local AvatarImgCorner = Instance.new("UICorner")
-	AvatarImgCorner.CornerRadius = UDim.new(1, 0)
-	AvatarImgCorner.Parent = AvatarImage
+	AvatarCorner.Parent = AvatarImage
 
 	if avatarIsBot then
 		local AvatarText = Instance.new("TextLabel")
@@ -949,7 +978,7 @@ local function createTargetRow(targetInfo, avatarIsBot)
 		AvatarText.BackgroundTransparency = 1
 		AvatarText.Text = "🤖"
 		AvatarText.TextSize = 12
-		AvatarText.Parent = AvatarButton
+		AvatarText.Parent = AvatarImage
 	elseif targetInfo.player then
 		local targetUserId = targetInfo.player.UserId
 		task.spawn(function()
@@ -1008,50 +1037,12 @@ local function createTargetRow(targetInfo, avatarIsBot)
 
 	trackedButtons[targetInfo.key] = {
 		button = PlayerButton,
-		avatarBtn = AvatarButton,
-		defaultAvatarBg = defaultAvatarBg,
 		player = targetInfo.player,
 		model = targetInfo.model,
 		defaultColor = defaultTextColor
 	}
 
-	bindRedMarkHold(AvatarButton, targetInfo)
-
-	PlayerButton.MouseButton1Click:Connect(function()
-		if isWalkFollowPickerMode and not targetInfo.isBot and targetInfo.player then
-			if followTargetPlayer == targetInfo.player then
-				stopWalkFollow()
-				Title.Text = "WALK FOLLOW LIST"
-			else
-				followTargetPlayer = targetInfo.player
-				lastMoveTick = 0
-				Title.Text = "เดินตาม: " .. targetInfo.player.DisplayName
-			end
-			refreshButtonStates()
-			return
-		end
-
-		if targetInfo.isBot then
-			if activeSpectatingModel == targetInfo.model then
-				activeSpectatingModel = nil
-				Title.Text = "BOT SPECTATE"
-			else
-				activeSpectatingModel = targetInfo.model
-				activeSpectatingPlayer = nil
-				Title.Text = "ส่องบอท: " .. targetInfo.modelName
-			end
-		else
-			if activeSpectatingPlayer == targetInfo.player then
-				activeSpectatingPlayer = nil
-				Title.Text = "PLAYER SPECTATE"
-			else
-				activeSpectatingPlayer = targetInfo.player
-				activeSpectatingModel = nil
-				Title.Text = "ส่อง: " .. targetInfo.player.DisplayName
-			end
-		end
-		refreshButtonStates()
-	end)
+	bindNameButtonInteractions(PlayerButton, targetInfo)
 
 	TpButton.MouseButton1Click:Connect(function()
 		if targetInfo.isBot and targetInfo.model then
@@ -1067,6 +1058,8 @@ local function createTargetRow(targetInfo, avatarIsBot)
 end
 
 updatePlayerList = function()
+	cancelAllActiveHolds()
+	activePressCancels = {}
 	trackedButtons = {}
 
 	for _, child in pairs(ScrollingFrame:GetChildren()) do
